@@ -1,0 +1,896 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LFSR 원시다항식 분석</title>
+    <style>
+        :root {
+            --ink: #182e31;
+            --muted: #52686a;
+            --line: #d5e2df;
+            --surface: #f2f7f5;
+            --accent: #14685a;
+            --accent-hover: #0d5348;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--surface); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; }
+        main { max-width: 77rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2rem) 2rem; }
+        .page_header {
+            margin: 1.25rem 0;
+            padding: clamp(1.25rem, 4vw, 2.5rem);
+            border-radius: 1.25rem;
+            background: linear-gradient(120deg, #132c2d, #204d44);
+            color: white;
+        }
+        h1, h2, h3, h4 { line-height: 1.3; }
+        h1 { margin: 0; font-size: clamp(1.75rem, 4.5vw, 3rem); letter-spacing: -.045em; }
+        h2 { margin: 0; font-size: clamp(1.3rem, 3vw, 1.65rem); letter-spacing: -.035em; }
+        h3, h4 { margin: 0; }
+        .section_nav { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem; }
+        .section_nav a {
+            padding: .45rem .8rem;
+            border: 1px solid #73948c;
+            border-radius: 2rem;
+            color: #fff;
+            font-size: .875rem;
+            text-decoration: none;
+        }
+        .section_nav a:hover { background: #ffffff20; }
+        section { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: clamp(.9rem, 3vw, 1.65rem); margin: 1rem 0; }
+        .section_header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+        .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+        #register_bits { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
+        input, select, button { font: inherit; border-radius: .55rem; padding: .4rem .65rem; }
+        input, select { border: 1px solid #869f99; color: inherit; background: white; }
+        button { border: 1px solid transparent; background: var(--accent); color: white; cursor: pointer; }
+        button:hover:not(:disabled) { background: var(--accent-hover); }
+        button:disabled { opacity: .5; cursor: default; }
+        :focus-visible { outline: 2px solid #278a77; outline-offset: 3px; }
+        .page_header :focus-visible { outline-color: #d4fa98; }
+        #step, #previous_step, #reset, #stop_search { background: white; border-color: #869f99; color: var(--ink); }
+        #step:hover:not(:disabled), #previous_step:hover:not(:disabled), #reset:hover:not(:disabled), #stop_search:hover:not(:disabled) { background: var(--surface); }
+        .register_bit { display: grid; place-items: center; width: clamp(1.9rem, 4vw, 3rem); height: clamp(2.25rem, 4.5vw, 3.25rem); font-size: 1.125rem; border-radius: .4rem; background: #e0ebe8; font-family: monospace; }
+        .register_bit.one { background: var(--accent); color: white; }
+        #register_output { display: grid; justify-items: start; }
+        #register_output .register_bit { position: relative; }
+        #register_output .register_bit::before,
+        #register_output .register_bit::after {
+            content: "";
+            position: absolute;
+            left: 50%;
+            color: var(--accent);
+        }
+        #register_output .register_bit::before {
+            top: 100%;
+            height: .7rem;
+            border-left: 2px solid;
+            transform: translateX(-50%);
+        }
+        #register_output .register_bit::after {
+            top: calc(100% + .43rem);
+            width: .35rem;
+            height: .35rem;
+            border-right: 2px solid;
+            border-bottom: 2px solid;
+            transform: translateX(-50%) rotate(45deg);
+        }
+        #register_output_value {
+            min-width: 12ch;
+            padding-top: .95rem;
+            color: var(--accent);
+            font: 600 .875rem/1.4 monospace;
+            white-space: nowrap;
+        }
+        #timeline_position, #lag_value { font-variant-numeric: tabular-nums; }
+        progress, canvas { display: block; width: 100%; }
+        progress, #timeline { accent-color: var(--accent); }
+        canvas { background: #17231b; border-radius: .65rem; }
+        #register_step, .analysis_settings, #autocorrelation_graph, #sequence_graphs > div {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: .8rem;
+            padding: clamp(.75rem, 2vw, 1rem);
+        }
+        .analysis_settings > .controls { justify-content: space-between; margin-bottom: .85rem; }
+        #coefficient_buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .55rem .3rem; margin: .45rem 0 .75rem; }
+        .coefficient_bit { display: grid; justify-items: center; gap: .15rem; }
+        .coefficient_bit > span { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+        #coefficient_buttons button { width: clamp(2.15rem, 4vw, 2.75rem); aspect-ratio: 1; padding: 0; background: white; border-color: #869f99; color: var(--ink); }
+        #coefficient_buttons button:hover:not(:disabled):not([aria-pressed="true"]) { background: #e0ebe8; }
+        #coefficient_buttons [aria-pressed="true"] { background: var(--accent); color: white; }
+        #coefficient_buttons button:disabled { opacity: 1; background: var(--ink); color: white; }
+        #analysis_polynomial { background: white; border: 1px solid var(--line); border-radius: .5rem; padding: .6rem .7rem; overflow-wrap: anywhere; }
+        .analysis_settings, #register_step { margin-bottom: 1rem; }
+        #register_step .controls { margin: .85rem 0; }
+        .timeline_header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+        #timeline_position { margin: 0; }
+        #previous_step, #step { min-width: 2.75rem; }
+        #timeline { display: block; width: 100%; padding: 0; margin: .45rem 0 0; }
+        #sequence_graphs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-top: .75rem; }
+        #sequence_graphs canvas { height: 7rem; }
+        #sequence_graphs h4, #autocorrelation_graph h3 { margin-bottom: .6rem; }
+        #autocorrelation_graph canvas { height: clamp(12rem, 30vw, 19rem); }
+        .graph_controls {
+            margin-top: .75rem;
+            padding-top: .75rem;
+            border-top: 1px solid var(--line);
+            color: var(--muted);
+            font-size: .875rem;
+        }
+        #lag_value { margin: 0 0 0 auto; color: var(--ink); }
+        #lag_value.on_graph { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        output { display: block; margin: .55rem 0; overflow-wrap: anywhere; }
+        #analysis_status { color: var(--muted); font-size: .875rem; }
+        .matches { max-height: 14rem; overflow: auto; margin: .4rem 0 0; padding: 0; list-style: none; }
+        .matches li { padding: .25rem 0; border-bottom: 1px solid var(--line); font-size: .875rem; overflow-wrap: anywhere; }
+        .matches, #analysis_polynomial { font-family: "Cambria Math", "STIX Two Math", serif; }
+        #search_results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+        .search_result { background: var(--surface); border: 1px solid var(--line); border-radius: .8rem; padding: .9rem; }
+        .search_result_header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+        .search_result details { margin-top: .65rem; }
+        summary { cursor: pointer; }
+        #lag { width: 5rem; }
+        @media (max-width: 540px) {
+            #search_results, #sequence_graphs { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <header class="page_header">
+            <h1>LFSR 원시다항식 분석</h1>
+            <nav class="section_nav" aria-label="페이지 내 이동">
+                <a href="#polynomial_test">원시다항식 전체 탐색</a>
+                <a href="#FFT_analysis">레지스터 및 자기상관</a>
+            </nav>
+        </header>
+        <section id="polynomial_test">
+            <div class="section_header">
+                <h2>원시다항식 전체 탐색</h2>
+                <button id="stop_search" type="button" disabled>현재 탐색 중단</button>
+            </div>
+            <div id="search_results"></div>
+            <template id="search_result_template">
+                <article class="search_result">
+                    <div class="search_result_header">
+                        <h3></h3>
+                        <button type="button">실행</button>
+                    </div>
+                    <output>대기 중</output>
+                    <progress value="0" max="1"></progress>
+                    <details>
+                        <summary>발견한 원시다항식</summary>
+                        <ul class="matches"></ul>
+                    </details>
+                </article>
+            </template>
+        </section>
+        <section id="FFT_analysis">
+            <h2 class="section_header">레지스터 및 자기상관</h2>
+            <div class="analysis_settings">
+                <div class="controls">
+                    <label for="analysis_degree"><strong>다항식 차수</strong></label>
+                    <select id="analysis_degree">
+                        <option value="1">1차</option>
+                        <option value="2">2차</option>
+                        <option value="3" selected>3차</option>
+                        <option value="4">4차</option>
+                        <option value="5">5차</option>
+                        <option value="6">6차</option>
+                        <option value="7">7차</option>
+                        <option value="8">8차</option>
+                        <option value="9">9차</option>
+                        <option value="10">10차</option>
+                        <option value="11">11차</option>
+                        <option value="12">12차</option>
+                        <option value="13">13차</option>
+                        <option value="14">14차</option>
+                        <option value="15">15차</option>
+                        <option value="16">16차</option>
+                    </select>
+                </div>
+                <div role="group" aria-labelledby="coefficient_label">
+                    <strong id="coefficient_label">다항식 비트</strong>
+                    <div id="coefficient_buttons"></div>
+                </div>
+                <output id="analysis_polynomial"></output>
+                <output id="analysis_status" role="status"></output>
+            </div>
+            <div id="register_step">
+                <h3>레지스터</h3>
+                <div id="register_bits">
+                    <div id="register_output">
+                        <span class="register_bit" title="출력 비트"></span>
+                        <span id="register_output_value"></span>
+                    </div>
+                </div>
+                <div class="controls">
+                    <button id="play" type="button">재생</button>
+                    <button id="previous_step" type="button" aria-label="이전 스텝" title="이전 스텝">←</button>
+                    <button id="step" type="button" aria-label="다음 스텝" title="다음 스텝">→</button>
+                    <button id="reset" type="button">처음으로</button>
+                </div>
+                <div class="timeline_header">
+                    <label for="timeline">표시 시점</label>
+                    <span id="timeline_position"></span>
+                </div>
+                <input id="timeline" type="range" min="0" max="0" value="0">
+            </div>
+            <div>
+                <div id="autocorrelation_graph">
+                    <h3>주기 자기상관</h3>
+                    <canvas id="graph" role="img" aria-label="지연별 주기 자기상관. 부호 로그 척도"></canvas>
+                    <div class="controls graph_controls">
+                        <label for="lag">지연 τ</label>
+                        <input id="lag" type="number" min="-1" value="0" step="1">
+                        <output id="lag_value" for="lag"></output>
+                    </div>
+                </div>
+                <div id="sequence_graphs">
+                    <div>
+                        <h4>출력 비트 s[t]</h4>
+                        <canvas id="sequence_s" role="img" aria-label="출력 비트 s[t]"></canvas>
+                    </div>
+                    <div>
+                        <h4>변환 수열 v[t]</h4>
+                        <canvas id="sequence_v" role="img" aria-label="변환 수열 v[t] = 1 − 2s[t]"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+    <script>
+        class LFSR {
+            constructor(f) {
+                this.m = 31 - Math.clz32(f);
+                this.reg = 1;
+
+                this.mask = f & ((1 << this.m) - 1);
+            }
+            step() {
+                const reg = this.reg;
+                let filtered = this.reg & this.mask;
+
+                filtered ^= filtered >>> 16; 
+                filtered ^= filtered >>> 8;
+                filtered ^= filtered >>> 4;
+                filtered ^= filtered >>> 2;
+                filtered ^= filtered >>> 1;
+                const feedback = filtered & 1;
+
+                this.reg = (feedback << (this.m - 1)) | (reg >>> 1);
+                return [reg, reg & 1];
+            }
+        }
+
+        function Directtest(f) {
+            const lfsr = new LFSR(f);
+            const N = 2 ** lfsr.m - 1;
+            if (N < 1 || !Number.isSafeInteger(N)) {
+                throw new RangeError("Directtest requires a positive, safely representable sequence length.");
+            }
+
+            const bit32_blocks = (N >>> 5) + 1;
+            const blocks = new Uint32Array(2 * bit32_blocks)
+
+            for (let t = 0; t < N; t++) {
+                blocks[(t >>> 5)] |= lfsr.step()[1] << (31 - (t & 31));
+                if (lfsr.reg === 1 && t < N - 1) {
+                    return false;
+                }
+            }
+            if (lfsr.reg !== 1) {
+                return false;
+            }
+            const head_mask = 0xffffffff << (N & 31);
+            const tail_mask = 0xffffffff ^ head_mask;
+
+            for (let block_idx = bit32_blocks - 1; block_idx >= 0; block_idx--) {
+                const head = (blocks[block_idx] & head_mask) >>> (N & 31);
+                const tail = (blocks[block_idx] & tail_mask) << (32 - (N & 31));
+
+                blocks[bit32_blocks + block_idx - 1] |= head;
+                blocks[bit32_blocks + block_idx] |= tail;
+            }
+
+            for (let tau = 1; tau <= (N >>> 1); tau++) {
+                let mismatches = 0;
+
+                const offset = tau & 31;
+                for (let block_idx = 0; block_idx < bit32_blocks; block_idx++) {
+                    const start = block_idx + (tau >>> 5);
+
+                    const shifted_block = offset === 0 ? blocks[start] : blocks[start] << offset | (blocks[start + 1] >>> (32 - offset));
+
+                    let xor_result = blocks[block_idx] ^ shifted_block;
+
+                    if (block_idx === bit32_blocks - 1) {
+                        xor_result >>>= 32 - (N & 31);
+                    }
+
+                    xor_result = (xor_result & 0x55555555) + ((xor_result >>> 1) & 0x55555555);
+                    xor_result = (xor_result & 0x33333333) + ((xor_result >>> 2) & 0x33333333);
+                    xor_result = (xor_result & 0x0f0f0f0f) + ((xor_result >>> 4) & 0x0f0f0f0f);
+                    xor_result = (xor_result & 0x00ff00ff) + ((xor_result >>> 8) & 0x00ff00ff);
+                    xor_result = (xor_result & 0x0000ffff) + ((xor_result >>> 16) & 0x0000ffff);
+
+                    mismatches += xor_result;
+                }
+
+                if (N - 2 * mismatches !== -1) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        function fft(real, imag, inverse = false) {
+            const length = real.length;
+
+            // Put the input in bit-reversed order before the butterfly stages.
+            let reversed = 0;
+            for (let i = 1; i < length; i++) {
+                let bit = length >>> 1;
+                while (reversed & bit) {
+                    reversed ^= bit;
+                    bit >>>= 1;
+                }
+                reversed ^= bit;
+
+                if (i < reversed) {
+                    [real[i], real[reversed]] = [real[reversed], real[i]];
+                    [imag[i], imag[reversed]] = [imag[reversed], imag[i]];
+                }
+            }
+
+            const direction = inverse ? 1 : -1;
+            
+            for(let n = 2; n <= length; n *= 2) {
+                for(let r = 0; r < n / 2; r ++) {
+                    const angle = direction * 2 * r * Math.PI / n;
+                    const cos = Math.cos(angle);
+                    const sin = Math.sin(angle);
+                    for(let block = 0; block < length; block += n){                        
+                        const even = block + r;
+                        const odd = block + n / 2 + r;
+                        
+                        const W_O_real =  cos * real[odd] - sin * imag[odd];
+                        const W_O_imag = cos * imag[odd] + sin * real[odd];
+
+                        
+                        real[odd] = real[even] - W_O_real;
+                        imag[odd] = imag[even] - W_O_imag;
+                        real[even] += W_O_real;
+                        imag[even] += W_O_imag;
+                    }
+                }
+            }
+
+            if (inverse) {
+                for (let i = 0; i < length; i++) {
+                    real[i] /= length;
+                    imag[i] /= length;
+                }
+            }
+        }
+
+        function FFTtest(f) {
+            const lfsr = new LFSR(f);
+            const N = 2 ** lfsr.m - 1;
+            if (N < 1 || !Number.isSafeInteger(N)) {
+                throw new RangeError("FFTtest requires a positive, safely representable sequence length.");
+            }
+
+            const fftLength = 2 ** Math.ceil(Math.log2(2 * N - 1));
+            const real = new Float64Array(fftLength);
+            const imag = new Float64Array(fftLength);
+            
+            for (let t = 0; t < N; t++) {
+                real[t] = 1 - 2 * lfsr.step()[1];
+                if (lfsr.reg === 1 && t < N - 1) {
+                    return false;
+                }
+            }
+            if (lfsr.reg !== 1) {
+                return false;
+            }
+
+            fft(real, imag);
+            for (let k = 0; k < fftLength; k++) {
+                real[k] = real[k] ** 2 + imag[k] ** 2;
+                imag[k] = 0;
+            }
+            fft(real, imag, true);
+
+            if (Math.round(real[0]) !== N) {
+                return false;
+            }
+            for (let tau = 1; tau <= N / 2; tau++) {
+                const correlation = real[tau] + real[tau + fftLength - N];
+
+                if (Math.round(correlation) !== -1) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        function FFTanalysis(f) {
+            if (!Number.isInteger(f) || f < 2 || f >= 2 ** 17) {
+                throw new RangeError("1~16차 다항식을 입력하세요.");
+            }
+            const lfsr = new LFSR(f);
+            const N = 2 ** lfsr.m - 1;
+
+            const fftLength = 2 ** Math.ceil(Math.log2(2 * N - 1));
+            const real = new Float64Array(fftLength);
+            const imag = new Float64Array(fftLength);
+
+            const reg_array = new Uint16Array(N);
+            for (let t = 0; t < N; t++) {
+                const [reg, bit] = lfsr.step();
+                reg_array[t] = reg;
+                real[t] = 1 - 2 * bit;
+            }
+
+            fft(real, imag);
+            for (let k = 0; k < fftLength; k++) {
+                real[k] = real[k] ** 2 + imag[k] ** 2;
+                imag[k] = 0;
+            }
+            fft(real, imag, true);
+
+
+    
+            const correlation_array = new Int32Array(N);
+            correlation_array[0] = Math.round(real[0]);
+            for (let tau = 1; tau <= N / 2; tau++) {
+                const correlation = Math.round(real[tau] + real[tau + fftLength - N]);
+                
+                correlation_array[tau] = correlation;
+                correlation_array[N - tau] = correlation;
+            }
+
+            return [reg_array, correlation_array];
+        }
+
+        function searchPolynomials(degree, useFFT) {
+            const leading = 2 ** degree;
+            const total = leading / 2;
+            const test = useFFT ? FFTtest : Directtest;
+            let matches = [];
+            const start = performance.now();
+            for (let i = 0; i < total; i++) {
+                const f = leading + 2 * i + 1;
+                if (test(f)) matches.push(f);
+                const checked = i + 1;
+                if (checked % 32 === 0 || checked === total) {
+                    postMessage({ checked, total, matches, elapsed: (performance.now() - start) / 1000 });
+                    matches = [];
+                }
+            }
+        }
+
+        const byId = id => document.getElementById(id);
+
+        function formatPolynomial(polynomial) {
+            const superscript = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+            const terms = [];
+            for (let power = 31 - Math.clz32(polynomial); power >= 0; power--) {
+                if (!((polynomial >>> power) & 1)) continue;
+                if (power === 0) terms.push("1");
+                else if (power === 1) terms.push("x");
+                else terms.push("x" + Array.from(String(power), digit => superscript[digit]).join(""));
+            }
+            return terms.join(" + ");
+        }
+        const stopButton = byId("stop_search");
+        const results = byId("search_results");
+        const searchButtons = [];
+        let activeSearch = null;
+
+        function updateSearchControls() {
+            const running = activeSearch !== null;
+            for (const button of searchButtons) button.disabled = running;
+            stopButton.disabled = !running;
+        }
+
+        function finishSearch() {
+            activeSearch.worker.terminate();
+            activeSearch = null;
+            updateSearchControls();
+        }
+
+        function addSearchCard(degree, useFFT) {
+            const card = byId("search_result_template").content.firstElementChild.cloneNode(true);
+            const title = `${degree}차 · ${useFFT ? "FFT" : "직접 합산"}`;
+            const progress = card.querySelector("progress");
+            const status = card.querySelector("output");
+            const matches = card.querySelector(".matches");
+            const button = card.querySelector("button");
+            card.querySelector("h3").textContent = title;
+            progress.setAttribute("aria-label", `${title} 진행률`);
+            button.setAttribute("aria-label", `${title} 실행`);
+            progress.max = 2 ** (degree - 1);
+            searchButtons.push(button);
+            results.append(card);
+
+            button.onclick = () => {
+                if (activeSearch) return;
+                const source = [LFSR, Directtest, fft, FFTtest, searchPolynomials].join("\n")
+                    + "\nself.onmessage = ({ data }) => searchPolynomials(...data);";
+                const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+                let worker;
+                try {
+                    worker = new Worker(url);
+                } catch {
+                    status.textContent = "브라우저에서 백그라운드 탐색을 시작할 수 없습니다.";
+                    return;
+                } finally {
+                    URL.revokeObjectURL(url);
+                }
+
+                progress.value = 0;
+                matches.replaceChildren();
+                status.textContent = "탐색 중…";
+                activeSearch = { worker, status };
+                updateSearchControls();
+                let found = 0;
+                worker.onmessage = ({ data }) => {
+                    if (activeSearch?.worker !== worker) return;
+                    const done = data.checked === data.total;
+                    progress.value = data.checked;
+                    if (data.matches.length > 0) {
+                        matches.append(...data.matches.map(f => {
+                            const item = document.createElement("li");
+                            item.textContent = formatPolynomial(f);
+                            item.title = f.toString(2);
+                            return item;
+                        }));
+                        found += data.matches.length;
+                    }
+                    status.textContent = `${done ? "완료" : "탐색 중"} · ${data.checked.toLocaleString()} / ${data.total.toLocaleString()}개 검사 · ${found.toLocaleString()}개 발견 · ${data.elapsed.toFixed(1)}초`;
+                    if (done) finishSearch();
+                };
+                worker.onerror = () => {
+                    if (activeSearch?.worker !== worker) return;
+                    status.textContent = "탐색 중 오류가 발생했습니다.";
+                    finishSearch();
+                };
+                worker.postMessage([degree, useFFT]);
+            };
+        }
+
+        for (const degree of [15, 16]) {
+            addSearchCard(degree, false);
+            addSearchCard(degree, true);
+        }
+
+        stopButton.onclick = () => {
+            if (!activeSearch) return;
+            activeSearch.status.append(" · 중단됨");
+            finishSearch();
+        };
+
+        let registers, correlations;
+        const degreeSelect = byId("analysis_degree");
+        let degree = Number(degreeSelect.value);
+        let coefficients = 0b011;
+        let registerIndex = 0;
+        let playback = null;
+        const windowSize = 64;
+        const graph = byId("graph");
+        const lag = byId("lag");
+        const sequenceS = byId("sequence_s");
+        const sequenceV = byId("sequence_v");
+        const timeline = byId("timeline");
+        const playButton = byId("play");
+        const registerBits = byId("register_bits");
+        const registerOutput = byId("register_output");
+        const registerOutputValue = byId("register_output_value");
+        const signedLog = value => Math.sign(value) * Math.log2(1 + Math.abs(value));
+
+        function renderRegister() {
+            const bits = registers[registerIndex].toString(2).padStart(degree, "0");
+            registerBits.querySelectorAll(".register_bit").forEach((cell, index) => {
+                cell.textContent = bits[index];
+                cell.classList.toggle("one", bits[index] === "1");
+            });
+            registerOutputValue.textContent = `s[${registerIndex}] = ${bits.at(-1)}`;
+            byId("timeline_position").textContent =
+                `${registerIndex.toLocaleString()} / ${(registers.length - 1).toLocaleString()}`;
+            timeline.value = registerIndex;
+            timeline.disabled = registers.length === 1;
+            byId("step").disabled = registers.length === 1;
+            byId("previous_step").disabled = registers.length === 1;
+            playButton.disabled = registers.length === 1;
+        }
+
+        function pausePlayback() {
+            clearInterval(playback);
+            playback = null;
+            playButton.textContent = "재생";
+        }
+
+        function showRegister(index) {
+            registerIndex = index;
+            renderRegister();
+            drawSequences();
+        }
+
+        function plot(canvas, start, count, axis, valueAt, ticks, transform, bars, marker) {
+            const width = canvas.clientWidth;
+            const height = canvas.clientHeight;
+            if (width < 130 || height < 80) return;
+            const ratio = window.devicePixelRatio || 1;
+            canvas.width = Math.round(width * ratio);
+            canvas.height = Math.round(height * ratio);
+            const ctx = canvas.getContext("2d");
+            ctx.scale(ratio, ratio);
+
+            const left = 68;
+            const right = width - 20;
+            const top = 24;
+            const bottom = height - 32;
+            const min = transform(Math.min(...ticks));
+            const max = transform(Math.max(...ticks));
+            const y = value => top + (max - transform(value)) / (max - min) * (bottom - top);
+            const zero = y(0);
+            const columns = Math.min(count, Math.floor(right - left));
+            const columnWidth = (right - left) / columns;
+            const markerColumn = Number.isInteger(marker) && marker >= start && marker < start + count
+                ? Math.ceil((marker - start + 1) * columns / count) - 1
+                : null;
+            if (!bars && markerColumn !== null) {
+                const highlightWidth = Math.min(right - left, Math.max(3, columnWidth));
+                const center = left + (markerColumn + .5) * columnWidth;
+                const x = Math.max(left, Math.min(center - highlightWidth / 2, right - highlightWidth));
+                ctx.fillStyle = "#c6f78230";
+                ctx.fillRect(x, top, highlightWidth, bottom - top);
+            }
+            const positive = ctx.createLinearGradient(0, top, 0, zero);
+            positive.addColorStop(0, "#d4fa98");
+            positive.addColorStop(1, "#7db957");
+            const negative = ctx.createLinearGradient(0, zero, 0, bottom);
+            negative.addColorStop(0, "#71aeaa");
+            negative.addColorStop(1, "#a6e4df");
+            const barWidth = Math.min(24, columnWidth);
+            const barInset = (columnWidth - barWidth) / 2;
+            let previousY;
+            for (let column = 0; column < columns; column++) {
+                const first = start + Math.floor(column * count / columns);
+                const end = start + Math.floor((column + 1) * count / columns);
+                let low = valueAt(first), high = low;
+                for (let i = first + 1; i < end; i++) {
+                    const value = valueAt(i);
+                    low = Math.min(low, value);
+                    high = Math.max(high, value);
+                }
+                const x = left + column * columnWidth;
+                const highY = y(high);
+                const lowY = y(low);
+                if (bars) {
+                    const barX = x + barInset;
+                    if (high > 0) {
+                        ctx.fillStyle = positive;
+                        ctx.fillRect(barX, highY, barWidth, zero - highY);
+                    }
+                    if (low < 0) {
+                        ctx.fillStyle = negative;
+                        ctx.fillRect(barX, zero, barWidth, lowY - zero);
+                    }
+                } else if (count === columns) {
+                    ctx.strokeStyle = "#c6f782";
+                    ctx.lineWidth = 1.75;
+                    ctx.beginPath();
+                    ctx.moveTo(x, previousY ?? highY);
+                    ctx.lineTo(x, highY);
+                    ctx.lineTo(x + columnWidth, highY);
+                    ctx.stroke();
+                    previousY = highY;
+                } else {
+                    ctx.fillStyle = low === high ? "#c6f782" : "#7fb96a";
+                    ctx.fillRect(x, highY - 1, columnWidth, lowY - highY + 2);
+                }
+            }
+
+            ctx.font = "13px ui-monospace, monospace";
+            ctx.fillStyle = "#c0d0c1";
+            ctx.textAlign = "right";
+            const labels = [];
+            for (const tick of ticks) {
+                const line = y(tick);
+                if (labels.some(previous => Math.abs(previous - line) < 14)) continue;
+                labels.push(line);
+                ctx.strokeStyle = tick === 0 ? "#76917a" : "#acbfaf32";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(left, line);
+                ctx.lineTo(right, line);
+                ctx.stroke();
+                ctx.fillText(tick.toLocaleString(), left - 8, line + 4);
+            }
+            if (bars && markerColumn !== null) {
+                const x = left + (markerColumn + .5) * columnWidth;
+                const pointY = y(valueAt(marker));
+                ctx.strokeStyle = "#ffe39c";
+                ctx.beginPath();
+                ctx.moveTo(x, top);
+                ctx.lineTo(x, bottom);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(x, pointY, 4, 0, 2 * Math.PI);
+                ctx.fillStyle = "#ffe39c";
+                ctx.fill();
+                ctx.strokeStyle = "#17231b";
+                ctx.stroke();
+
+                const label = formatLagValue(marker, valueAt(marker));
+                const labelWidth = Math.min(Math.ceil(ctx.measureText(label).width) + 16, width - 16);
+                const labelHeight = 26;
+                const preferredX = x + 10 + labelWidth <= right ? x + 10 : x - 10 - labelWidth;
+                const labelX = Math.max(8, Math.min(preferredX, width - labelWidth - 8));
+                const preferredY = pointY - labelHeight - 8;
+                const labelY = preferredY >= 4 ? preferredY : pointY + 8;
+                ctx.fillStyle = "#17231b";
+                ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
+                ctx.strokeStyle = "#ffe39c";
+                ctx.strokeRect(labelX, labelY, labelWidth, labelHeight);
+                ctx.fillStyle = "#ffe39c";
+                ctx.textAlign = "left";
+                ctx.fillText(label, labelX + 8, labelY + 17, labelWidth - 16);
+            }
+            ctx.fillStyle = "#c0d0c1";
+            ctx.textAlign = "left";
+            ctx.fillText(`${axis} = ${start.toLocaleString()}`, left, height - 8);
+            if (count > 1) {
+                ctx.textAlign = "right";
+                ctx.fillText((start + count - 1).toLocaleString(), right, height - 8);
+            }
+        }
+
+        function drawGraph() {
+            if (!correlations) return;
+            let min = 0;
+            for (const value of correlations) min = Math.min(min, value);
+            const max = correlations[0];
+            const ticks = [0, max, min];
+            for (let power = 1; 2 ** power - 1 < max; power++) {
+                const tick = 2 ** power - 1;
+                ticks.push(tick);
+                if (-tick > min) ticks.push(-tick);
+            }
+            plot(graph, 0, correlations.length, "τ", i => correlations[i], ticks, signedLog, true, lag.valueAsNumber);
+        }
+
+        function drawSequences() {
+            if (!registers) return;
+            const start = Math.floor(registerIndex / windowSize) * windowSize;
+            const count = Math.min(windowSize, registers.length - start);
+            const bit = i => registers[i] & 1;
+            const linear = value => value;
+            plot(sequenceS, start, count, "t", bit, [0, 1], linear, false, registerIndex);
+            plot(sequenceV, start, count, "t", i => 1 - 2 * bit(i), [0, -1, 1], linear, false, registerIndex);
+        }
+
+        function formatLagValue(lagIndex, value) {
+            return `R[${lagIndex.toLocaleString()}] = ${value.toLocaleString()}`;
+        }
+
+        function showLag() {
+            const value = lag.valueAsNumber;
+            const valid = Number.isInteger(value) && value >= 0 && value < correlations.length;
+            const output = byId("lag_value");
+            output.classList.toggle("on_graph", valid);
+            output.textContent = valid
+                ? formatLagValue(value, correlations[value])
+                : `0~${correlations.length - 1} 사이의 지연을 입력하세요.`;
+            drawGraph();
+        }
+
+        function renderPolynomialInput() {
+            const bits = [];
+            for (let bit = degree; bit >= 0; bit--) {
+                const cell = document.createElement("div");
+                cell.className = "coefficient_bit";
+                const label = document.createElement("span");
+                label.textContent = String(bit);
+                label.setAttribute("aria-hidden", "true");
+
+                const button = document.createElement("button");
+                button.type = "button";
+                const fixed = bit === degree;
+                const isOne = fixed || Boolean(coefficients & (1 << bit));
+                button.textContent = isOne ? "1" : "0";
+                button.disabled = fixed;
+                button.setAttribute("aria-pressed", isOne);
+                button.setAttribute("aria-label", fixed ? `x^${bit} 계수, 1로 고정` : `x^${bit} 계수`);
+                button.onclick = () => {
+                    coefficients ^= 1 << bit;
+                    button.textContent = coefficients & (1 << bit) ? "1" : "0";
+                    button.setAttribute("aria-pressed", button.textContent === "1");
+                    analyze();
+                };
+                cell.append(label, button);
+                bits.push(cell);
+            }
+            byId("coefficient_buttons").replaceChildren(...bits);
+        }
+
+        function analyze() {
+            pausePlayback();
+            const polynomial = (1 << degree) | coefficients;
+            [registers, correlations] = FFTanalysis(polynomial);
+            registerIndex = 0;
+            if (registerBits.childElementCount !== degree) {
+                const cells = Array.from({ length: degree - 1 }, () => {
+                    const cell = document.createElement("span");
+                    cell.className = "register_bit";
+                    return cell;
+                });
+                registerBits.replaceChildren(...cells, registerOutput);
+            }
+            byId("analysis_polynomial").textContent = `f(x) = ${formatPolynomial(polynomial)}`;
+            byId("analysis_status").textContent = `샘플 ${correlations.length.toLocaleString()}개`;
+            // Let the native stepper advance past either endpoint so the input handler can wrap it.
+            lag.max = correlations.length;
+            lag.value = 0;
+            timeline.max = registers.length - 1;
+            renderRegister();
+            drawSequences();
+            showLag();
+        }
+
+        degreeSelect.onchange = () => {
+            degree = Number(degreeSelect.value);
+            coefficients &= (1 << degree) - 1;
+            renderPolynomialInput();
+            analyze();
+        };
+
+        playButton.onclick = () => {
+            if (playback !== null) {
+                pausePlayback();
+                return;
+            }
+            if (registerIndex === registers.length - 1) showRegister(0);
+            playButton.textContent = "정지";
+            playback = setInterval(() => {
+                showRegister((registerIndex + 1) % registers.length);
+            }, 180);
+        };
+        byId("step").onclick = () => {
+            pausePlayback();
+            showRegister((registerIndex + 1) % registers.length);
+        };
+        byId("previous_step").onclick = () => {
+            pausePlayback();
+            showRegister((registerIndex + registers.length - 1) % registers.length);
+        };
+        byId("reset").onclick = () => {
+            pausePlayback();
+            showRegister(0);
+        };
+        timeline.oninput = () => {
+            pausePlayback();
+            showRegister(Number(timeline.value));
+        };
+        lag.oninput = () => {
+            const value = lag.valueAsNumber;
+            if (value === -1) lag.value = correlations.length - 1;
+            if (value === correlations.length) lag.value = 0;
+            showLag();
+        };
+        const graphObserver = new ResizeObserver(() => {
+            drawGraph();
+            drawSequences();
+        });
+        for (const canvas of [graph, sequenceS, sequenceV]) graphObserver.observe(canvas);
+        renderPolynomialInput();
+        analyze();
+    </script>
+</body>
+</html>
